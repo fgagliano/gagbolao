@@ -13,6 +13,14 @@ type Championship = {
   double_points_from: number | null;
 };
 
+type AdminGroup = {
+  id: string;
+  name: string;
+  invite_code: string;
+  active: boolean;
+  members: { id: string; name: string; role: string }[];
+};
+
 type ApiByRoundResp = {
   championship?: Championship;
   block: { id: string; round: number; kickoffMin: string | null } | null;
@@ -114,6 +122,91 @@ export default function AdminGamesPage() {
   const [resetPlayerId, setResetPlayerId] = useState<string>("");
   const [busyResetPass, setBusyResetPass] = useState(false);
 
+  // Gerenciamento de Grupos
+  const [adminGroups, setAdminGroups] = useState<AdminGroup[]>([]);
+  const [selectedAdminGroupId, setSelectedAdminGroupId] = useState<string>("");
+  const [showGroupForm, setShowGroupForm] = useState(false);
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
+  const [groupName, setGroupName] = useState("");
+  const [groupCode, setGroupCode] = useState("");
+  const [groupActive, setGroupActive] = useState(true);
+  const [busyGroup, setBusyGroup] = useState(false);
+  const [addMemberPlayerId, setAddMemberPlayerId] = useState("");
+
+  async function fetchAdminGroups(preferredId?: string) {
+    const r = await fetch(`/api/groups?all=1&ts=${Date.now()}`, { cache: "no-store" });
+    const j = await r.json();
+    const list: AdminGroup[] = j?.groups ?? [];
+    setAdminGroups(list);
+
+    const target =
+      list.find((g) => g.id === (preferredId || selectedAdminGroupId)) ??
+      list[0] ??
+      null;
+    if (target) setSelectedAdminGroupId(target.id);
+  }
+
+  function openNewGroupForm() {
+    setEditingGroupId(null);
+    setGroupName("");
+    setGroupCode("");
+    setGroupActive(true);
+    setShowGroupForm(true);
+  }
+
+  function openEditGroupForm() {
+    const g = adminGroups.find((x) => x.id === selectedAdminGroupId);
+    if (!g) return;
+    setEditingGroupId(g.id);
+    setGroupName(g.name);
+    setGroupCode(g.invite_code);
+    setGroupActive(g.active);
+    setShowGroupForm(true);
+  }
+
+  async function saveGroup() {
+    setBusyGroup(true);
+    setMsg(null);
+    setMsgKind(null);
+    try {
+      const r = await fetch("/api/groups", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: editingGroupId,
+          name: groupName,
+          invite_code: groupCode,
+          active: groupActive,
+        }),
+      });
+      const j = await r.json();
+      if (!r.ok) {
+        setMsg(j?.error || "Erro ao salvar grupo.");
+        setMsgKind("err");
+        return;
+      }
+      setShowGroupForm(false);
+      await fetchAdminGroups(j.group?.id);
+      setMsg(`✅ Grupo "${j.group?.name}" (${j.group?.invite_code}) salvo.`);
+      setMsgKind("ok");
+    } finally {
+      setBusyGroup(false);
+    }
+  }
+
+  async function handleMember(action: "add_member" | "remove_member", playerId: string) {
+    if (!selectedAdminGroupId || !playerId) return;
+    const r = await fetch("/api/groups/join", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, groupId: selectedAdminGroupId, playerId }),
+    });
+    if (r.ok) {
+      setAddMemberPlayerId("");
+      await fetchAdminGroups(selectedAdminGroupId);
+    }
+  }
+
   async function resetPlayerPassword() {
     if (!resetPlayerId) return;
     const target = players.find((p) => p.id === resetPlayerId);
@@ -150,6 +243,11 @@ export default function AdminGamesPage() {
   const currentChamp = useMemo(
     () => championships.find((c) => c.id === selectedChampId) ?? null,
     [championships, selectedChampId]
+  );
+
+  const currentAdminGroup = useMemo(
+    () => adminGroups.find((g) => g.id === selectedAdminGroupId) ?? null,
+    [adminGroups, selectedAdminGroupId]
   );
 
   const totalRounds = currentChamp?.total_rounds ?? 38;
@@ -264,6 +362,7 @@ export default function AdminGamesPage() {
 
   useEffect(() => {
     (async () => {
+      await fetchAdminGroups();
       const champ = await fetchChampionships();
       if (champ) await initForChampionship(champ);
     })();
@@ -438,6 +537,11 @@ export default function AdminGamesPage() {
     }
   }
 
+  const nonMembers = useMemo(() => {
+    const memberIds = new Set((currentAdminGroup?.members || []).map((m) => m.id));
+    return players.filter((p) => !memberIds.has(p.id));
+  }, [players, currentAdminGroup]);
+
   return (
     <main className="min-h-screen bg-slate-50 p-4 sm:p-6">
       <div className="mx-auto max-w-3xl">
@@ -446,7 +550,7 @@ export default function AdminGamesPage() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">Admin</h1>
             <p className="mt-1 text-sm text-slate-600">
-              Gerencie os campeonatos, cadastre os jogos da rodada e atualize os placares.
+              Gerencie os grupos, campeonatos, jogos da rodada e placares.
             </p>
           </div>
 
@@ -456,6 +560,153 @@ export default function AdminGamesPage() {
           >
             Home
           </a>
+        </div>
+
+        {/* CARD DE GRUPOS */}
+        <div className="mt-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div className="flex-1">
+              <label className="block text-sm font-semibold text-slate-800">Grupos</label>
+              <select
+                value={selectedAdminGroupId}
+                onChange={(e) => setSelectedAdminGroupId(e.target.value)}
+                className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              >
+                {adminGroups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name} • Código: {g.invite_code} ({g.members?.length || 0} membros)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {currentAdminGroup && (
+                <button
+                  type="button"
+                  onClick={openEditGroupForm}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Editar
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={openNewGroupForm}
+                className="rounded-xl bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
+              >
+                + Novo Grupo
+              </button>
+            </div>
+          </div>
+
+          {showGroupForm && (
+            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="text-sm font-bold text-slate-900">
+                {editingGroupId ? "Editar Grupo" : "Novo Grupo"}
+              </div>
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold uppercase text-slate-600">Nome do Grupo</label>
+                  <input
+                    value={groupName}
+                    onChange={(e) => setGroupName(e.target.value)}
+                    placeholder="Ex.: Turma do Trabalho"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase text-slate-600">Código de Convite</label>
+                  <input
+                    value={groupCode}
+                    onChange={(e) => setGroupCode(e.target.value.toUpperCase())}
+                    placeholder="Ex.: TRABALHO27"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm uppercase text-slate-900"
+                  />
+                </div>
+                <div className="flex items-center">
+                  <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={groupActive}
+                      onChange={(e) => setGroupActive(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-emerald-600"
+                    />
+                    Grupo ativo
+                  </label>
+                </div>
+              </div>
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowGroupForm(false)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={busyGroup || !groupName.trim() || !groupCode.trim()}
+                  onClick={saveGroup}
+                  className="rounded-xl bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  {busyGroup ? "Salvando…" : "Salvar Grupo"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Membros do grupo selecionado */}
+          {currentAdminGroup && (
+            <div className="mt-4 border-t border-slate-100 pt-3">
+              <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                Membros em {currentAdminGroup.name} ({currentAdminGroup.members?.length || 0})
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {(currentAdminGroup.members || []).map((m) => (
+                  <span
+                    key={m.id}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-800"
+                  >
+                    {m.name}
+                    <button
+                      type="button"
+                      title="Remover do grupo"
+                      onClick={() => handleMember("remove_member", m.id)}
+                      className="text-slate-400 hover:text-rose-600"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+
+              {nonMembers.length > 0 && (
+                <div className="mt-3 flex items-center gap-2">
+                  <select
+                    value={addMemberPlayerId}
+                    onChange={(e) => setAddMemberPlayerId(e.target.value)}
+                    className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                  >
+                    <option value="">Adicionar jogador existente ao grupo…</option>
+                    {nonMembers.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={!addMemberPlayerId}
+                    onClick={() => handleMember("add_member", addMemberPlayerId)}
+                    className="rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
+                  >
+                    + Adicionar
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* CARD DE CAMPEONATO */}
@@ -650,7 +901,7 @@ export default function AdminGamesPage() {
           {msg && msgKind && <Notice kind={msgKind} text={msg} />}
 
           <div className="mt-3 text-xs text-slate-500">
-            Use <b>+ Adicionar jogo</b> ou <b>Remover</b> para ajustar a quantidade de jogos desta rodada (ex.: 9 na fase de grupos, 5 numa rodada menor, 2 na semifinal ou 1 na final) e clique em <b>Salvar jogos</b>.
+            Use <b>+ Adicionar jogo</b> ou <b>Remover</b> para ajustar a quantidade de jogos desta rodada e clique em <b>Salvar jogos</b>.
           </div>
         </div>
 

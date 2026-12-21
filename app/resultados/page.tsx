@@ -1,9 +1,16 @@
 "use client";
 
+import { getTeamBadge } from "@/lib/badges";
 import { formatChampLabel } from "@/lib/season";
 import { Fragment, useEffect, useMemo, useState } from "react";
 
 type OneXTwo = "1" | "X" | "2";
+
+type Group = {
+  id: string;
+  name: string;
+  invite_code: string;
+};
 
 type Championship = {
   id: string;
@@ -15,6 +22,7 @@ type Championship = {
 };
 
 type Resp = {
+  group?: Group;
   championship?: Championship;
   round: number;
   isRevealed: boolean;
@@ -34,6 +42,8 @@ type Resp = {
   overall: { playerId: string; name: string; totalOverall: number }[];
   previousOverall?: { playerId: string; name: string; totalPrev: number }[];
 };
+
+const GROUP_STORAGE_KEY = "gagbolao_selected_group_id";
 
 function fmtKickoff(iso: string) {
   const d = new Date(iso);
@@ -66,9 +76,26 @@ function pickBadge(pick: OneXTwo | null) {
   return "bg-amber-50 text-amber-800 ring-amber-100";
 }
 
+function TeamBadge({ team, size = 18 }: { team: string; size?: number }) {
+  const src = getTeamBadge(team);
+  if (!src) return null;
+  return (
+    <img
+      src={src}
+      alt={team}
+      width={size}
+      height={size}
+      className="inline-block shrink-0 object-contain"
+    />
+  );
+}
+
 const NEUTRAL_BADGE = "bg-slate-100 text-slate-600 ring-slate-200";
 
 export default function ResultadosPage() {
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [selectedGroupId, setSelectedGroupId] = useState<string>("");
+
   const [championships, setChampionships] = useState<Championship[]>([]);
   const [selectedChampId, setSelectedChampId] = useState<string>("");
 
@@ -85,15 +112,25 @@ export default function ResultadosPage() {
 
   const totalRounds = currentChamp?.total_rounds ?? 38;
 
-  async function load(rnd: number, champId: string = selectedChampId) {
+  async function load(
+    rnd: number,
+    champId: string = selectedChampId,
+    groupId: string = selectedGroupId
+  ) {
     if (!champId) return;
     setLoading(true);
     setErr(null);
     try {
-      const r = await fetch(
-        `/api/results/by-round?championshipId=${encodeURIComponent(champId)}&round=${rnd}&ts=${Date.now()}`,
-        { cache: "no-store" }
-      );
+      const params = new URLSearchParams({
+        championshipId: champId,
+        round: String(rnd),
+        ts: String(Date.now()),
+      });
+      if (groupId) params.set("groupId", groupId);
+
+      const r = await fetch(`/api/results/by-round?${params.toString()}`, {
+        cache: "no-store",
+      });
       const j = await r.json();
       if (!r.ok) {
         setErr(j?.error || "Erro ao carregar");
@@ -109,7 +146,10 @@ export default function ResultadosPage() {
     }
   }
 
-  async function initForChampionship(champ: Championship) {
+  async function initForChampionship(
+    champ: Championship,
+    groupId: string = selectedGroupId
+  ) {
     try {
       const r = await fetch(
         `/api/admin/last-round?championshipId=${encodeURIComponent(champ.id)}&ts=${Date.now()}`,
@@ -118,25 +158,41 @@ export default function ResultadosPage() {
       const j = await r.json();
       const latest = Number(j?.lastRound ?? 1) || 1;
       setRound(latest);
-      await load(latest, champ.id);
+      await load(latest, champ.id, groupId);
     } catch {
       setRound(1);
-      await load(1, champ.id);
+      await load(1, champ.id, groupId);
     }
   }
 
   useEffect(() => {
     (async () => {
       try {
-        const r = await fetch(`/api/championships?ts=${Date.now()}`, { cache: "no-store" });
-        const j = await r.json();
-        const list: Championship[] = j?.championships ?? [];
+        const [rGroups, rChamps] = await Promise.all([
+          fetch(`/api/groups?ts=${Date.now()}`, { cache: "no-store" }),
+          fetch(`/api/championships?ts=${Date.now()}`, { cache: "no-store" }),
+        ]);
+
+        const jGroups = await rGroups.json();
+        const groupList: Group[] = jGroups?.groups ?? [];
+        setGroups(groupList);
+
+        const savedGroupId = localStorage.getItem(GROUP_STORAGE_KEY) || "";
+        const validGroup = groupList.find((g) => g.id === savedGroupId);
+        const firstGroupId = validGroup?.id ?? groupList[0]?.id ?? "";
+        if (firstGroupId) {
+          setSelectedGroupId(firstGroupId);
+          localStorage.setItem(GROUP_STORAGE_KEY, firstGroupId);
+        }
+
+        const jChamps = await rChamps.json();
+        const list: Championship[] = jChamps?.championships ?? [];
         setChampionships(list);
 
         const target = list.find((c) => c.active) ?? list[0] ?? null;
         if (target) {
           setSelectedChampId(target.id);
-          await initForChampionship(target);
+          await initForChampionship(target, firstGroupId);
         }
       } catch {
         setErr("Erro ao carregar campeonatos.");
@@ -151,8 +207,6 @@ export default function ResultadosPage() {
     return m;
   }, [data]);
 
-  // Tabela unificada: Anterior + Rodada + Acumulado + Variação de posição
-  // Tabela unificada: Anterior + Rodada + Acumulado + Variação de posição (com empate olímpico)
   const standingsRows = useMemo(() => {
     if (!data) return [];
 
@@ -204,13 +258,13 @@ export default function ResultadosPage() {
     if (!data) return;
     const champTitle = data.championship
       ? formatChampLabel(data.championship.name, data.championship.year)
-      : "FutPol";
+      : "GagBolão";
+    const groupLabel = data.group?.name ? ` (${data.group.name})` : "";
 
     const lines: string[] = [];
-    lines.push(`⚽ *${champTitle} — Rodada ${data.round}*`);
+    lines.push(`⚽ *${champTitle}${groupLabel} — Rodada ${data.round}*`);
     lines.push("");
 
-    // Jogos + Gabarito + Palpite e Pontos por jogador
     (data.games || []).forEach((g, gi) => {
       const placar =
         g.score1 !== null && g.score2 !== null ? `${g.score1}x${g.score2}` : "—";
@@ -282,6 +336,29 @@ export default function ResultadosPage() {
         <div className="mt-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center min-w-0">
+              {/* SELETOR DE GRUPO */}
+              {groups.length > 0 && (
+                <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2 min-w-0">
+                  <div className="text-sm font-semibold text-slate-800 shrink-0">Grupo</div>
+                  <select
+                    value={selectedGroupId}
+                    onChange={async (e) => {
+                      const gid = e.target.value;
+                      setSelectedGroupId(gid);
+                      localStorage.setItem(GROUP_STORAGE_KEY, gid);
+                      await load(round, selectedChampId, gid);
+                    }}
+                    className="w-full min-w-0 max-w-full truncate rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  >
+                    {groups.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               {/* SELETOR DE CAMPEONATO */}
               <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2 min-w-0">
                 <div className="text-sm font-semibold text-slate-800 shrink-0">Campeonato</div>
@@ -291,7 +368,7 @@ export default function ResultadosPage() {
                     const id = e.target.value;
                     setSelectedChampId(id);
                     const found = championships.find((c) => c.id === id);
-                    if (found) await initForChampionship(found);
+                    if (found) await initForChampionship(found, selectedGroupId);
                   }}
                   className="w-full min-w-0 max-w-full truncate rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 >
@@ -311,7 +388,7 @@ export default function ResultadosPage() {
                   onChange={(e) => {
                     const rnd = Number(e.target.value);
                     setRound(rnd);
-                    load(rnd);
+                    load(rnd, selectedChampId, selectedGroupId);
                   }}
                   className="w-36 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 >
@@ -362,8 +439,12 @@ export default function ResultadosPage() {
                 <div key={g.id} className="py-3">
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <div className="text-sm font-semibold text-slate-900">
-                        {g.team1} <span className="text-slate-400">x</span> {g.team2}
+                      <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900">
+                        <span>{g.team1}</span>
+                        <TeamBadge team={g.team1} size={18} />
+                        <span className="text-slate-400">x</span>
+                        <TeamBadge team={g.team2} size={18} />
+                        <span>{g.team2}</span>
                       </div>
                       <div className="mt-1 text-xs text-slate-500">{fmtKickoff(g.kickoff_at)}</div>
                     </div>
@@ -623,6 +704,11 @@ export default function ResultadosPage() {
                   <h2 className="text-base font-semibold text-slate-900">
                     Classificação & Evolução
                   </h2>
+                  {data.group && (
+                    <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200">
+                      {data.group.name}
+                    </span>
+                  )}
                   {data.championship && (
                     <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700 ring-1 ring-slate-200">
                       {formatChampLabel(data.championship.name, data.championship.year)}

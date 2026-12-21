@@ -1,9 +1,16 @@
 "use client";
 
+import { getTeamBadge } from "@/lib/badges";
 import { formatChampLabel } from "@/lib/season";
 import { useEffect, useMemo, useState } from "react";
 
 type Cell = { status: "MISSING" | "SENT" | "REVEALED"; text: string | null };
+
+type Group = {
+  id: string;
+  name: string;
+  invite_code: string;
+};
 
 type Championship = {
   id: string;
@@ -15,6 +22,7 @@ type Championship = {
 };
 
 type ApiResp = {
+  group?: Group | null;
   championship?: Championship | null;
   block: { id: string; round: number; kickoffMin: string | null } | null;
   players: { id: string; name: string }[];
@@ -30,7 +38,8 @@ type ApiResp = {
   grid: Cell[][];
 };
 
-const STORAGE_KEY = "futpol_selected_champ_id";
+const CHAMP_STORAGE_KEY = "gagbolao_selected_champ_id";
+const GROUP_STORAGE_KEY = "gagbolao_selected_group_id";
 
 function fmtKickoff(iso: string) {
   const d = new Date(iso);
@@ -66,7 +75,24 @@ function Badge({ revealed }: { revealed: boolean }) {
   );
 }
 
+function TeamBadge({ team, size = 18 }: { team: string; size?: number }) {
+  const src = getTeamBadge(team);
+  if (!src) return null;
+  return (
+    <img
+      src={src}
+      alt={team}
+      width={size}
+      height={size}
+      className="inline-block shrink-0 object-contain"
+    />
+  );
+}
+
 export default function HomePage() {
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [selectedGroupId, setSelectedGroupId] = useState<string>("");
+
   const [activeChamps, setActiveChamps] = useState<Championship[]>([]);
   const [selectedChampId, setSelectedChampId] = useState<string>("");
 
@@ -74,17 +100,26 @@ export default function HomePage() {
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  async function load(champId?: string) {
+  async function load(champId?: string, groupId?: string) {
     setLoading(true);
     setErr(null);
     try {
-      const query = champId ? `?championshipId=${encodeURIComponent(champId)}` : "";
-      const r = await fetch(`/api/block/current${query}`, { cache: "no-store" });
+      const params = new URLSearchParams();
+      if (champId) params.set("championshipId", champId);
+      if (groupId) params.set("groupId", groupId);
+      const qs = params.toString() ? `?${params.toString()}` : "";
+
+      const r = await fetch(`/api/block/current${qs}`, { cache: "no-store" });
       const j = (await r.json()) as ApiResp;
       setData(j);
+
       if (!champId && j.championship?.id) {
         setSelectedChampId(j.championship.id);
-        localStorage.setItem(STORAGE_KEY, j.championship.id);
+        localStorage.setItem(CHAMP_STORAGE_KEY, j.championship.id);
+      }
+      if (!groupId && j.group?.id) {
+        setSelectedGroupId(j.group.id);
+        localStorage.setItem(GROUP_STORAGE_KEY, j.group.id);
       }
     } catch {
       setErr("Falha ao carregar /api/block/current");
@@ -96,21 +131,37 @@ export default function HomePage() {
   useEffect(() => {
     (async () => {
       try {
-        const r = await fetch("/api/championships", { cache: "no-store" });
-        const j = await r.json();
-        const all: Championship[] = j?.championships ?? [];
+        const [rGroups, rChamps] = await Promise.all([
+          fetch("/api/groups", { cache: "no-store" }),
+          fetch("/api/championships", { cache: "no-store" }),
+        ]);
+
+        const jGroups = await rGroups.json();
+        const groupList: Group[] = jGroups?.groups ?? [];
+        setGroups(groupList);
+
+        const savedGroupId = localStorage.getItem(GROUP_STORAGE_KEY) || "";
+        const validGroup = groupList.find((g) => g.id === savedGroupId);
+        const firstGroupId = validGroup?.id ?? groupList[0]?.id ?? "";
+        if (firstGroupId) {
+          setSelectedGroupId(firstGroupId);
+          localStorage.setItem(GROUP_STORAGE_KEY, firstGroupId);
+        }
+
+        const jChamps = await rChamps.json();
+        const all: Championship[] = jChamps?.championships ?? [];
         const actives = all.filter((c) => c.active);
         setActiveChamps(actives);
 
-        const savedId = localStorage.getItem(STORAGE_KEY) || "";
-        const validSaved = actives.find((c) => c.id === savedId);
-        const firstId = validSaved?.id ?? actives[0]?.id ?? all[0]?.id ?? "";
-
-        if (firstId) {
-          setSelectedChampId(firstId);
-          localStorage.setItem(STORAGE_KEY, firstId);
+        const savedChampId = localStorage.getItem(CHAMP_STORAGE_KEY) || "";
+        const validChamp = actives.find((c) => c.id === savedChampId);
+        const firstChampId = validChamp?.id ?? actives[0]?.id ?? all[0]?.id ?? "";
+        if (firstChampId) {
+          setSelectedChampId(firstChampId);
+          localStorage.setItem(CHAMP_STORAGE_KEY, firstChampId);
         }
-        await load(firstId || undefined);
+
+        await load(firstChampId || undefined, firstGroupId || undefined);
       } catch {
         await load();
       }
@@ -118,13 +169,18 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    if (!selectedChampId) return;
-    const t = setInterval(() => load(selectedChampId), 30_000);
+    if (!selectedChampId && !selectedGroupId) return;
+    const t = setInterval(
+      () => load(selectedChampId || undefined, selectedGroupId || undefined),
+      30_000
+    );
     return () => clearInterval(t);
-  }, [selectedChampId]);
+  }, [selectedChampId, selectedGroupId]);
 
   const title = useMemo(() => {
-    const champLabel = data?.championship ? formatChampLabel(data.championship.name, data.championship.year) : "FutPol";
+    const champLabel = data?.championship
+      ? formatChampLabel(data.championship.name, data.championship.year)
+      : "GagBolão";
     if (!data?.block) return champLabel;
     return `${champLabel} — Rodada ${data.block.round}`;
   }, [data?.championship, data?.block]);
@@ -148,6 +204,37 @@ export default function HomePage() {
         🧩
       </a>
 
+      {/* SELETOR DE GRUPO (quando houver mais de 1) */}
+      {groups.length > 0 && (
+        <div className="mx-auto mb-3 flex max-w-6xl flex-wrap items-center gap-2">
+          <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
+            Grupo:
+          </span>
+          {groups.map((g) => {
+            const isSelected = g.id === selectedGroupId;
+            return (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => {
+                  setSelectedGroupId(g.id);
+                  localStorage.setItem(GROUP_STORAGE_KEY, g.id);
+                  load(selectedChampId || undefined, g.id);
+                }}
+                className={[
+                  "rounded-2xl px-3.5 py-1.5 text-xs font-bold transition shadow-sm ring-1",
+                  isSelected
+                    ? "bg-emerald-700 text-white ring-emerald-700"
+                    : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-100",
+                ].join(" ")}
+              >
+                {g.name}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* SELETOR DE CAMPEONATOS ATIVOS SIMULTÂNEOS */}
       {activeChamps.length > 1 && (
         <div className="mx-auto mb-4 flex max-w-6xl flex-wrap gap-2">
@@ -159,8 +246,8 @@ export default function HomePage() {
                 type="button"
                 onClick={() => {
                   setSelectedChampId(c.id);
-                  localStorage.setItem(STORAGE_KEY, c.id);
-                  load(c.id);
+                  localStorage.setItem(CHAMP_STORAGE_KEY, c.id);
+                  load(c.id, selectedGroupId || undefined);
                 }}
                 className={[
                   "rounded-2xl px-4 py-2 text-sm font-bold transition shadow-sm ring-1",
@@ -227,8 +314,12 @@ export default function HomePage() {
                       <div key={g.id} className="rounded-2xl border border-slate-200 bg-white p-4">
                         <div className="flex items-start justify-between gap-3">
                           <div>
-                            <div className="text-sm font-semibold text-slate-900">
-                              {g.team1} <span className="text-slate-400">x</span> {g.team2}
+                            <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900">
+                              <span>{g.team1}</span>
+                              <TeamBadge team={g.team1} size={18} />
+                              <span className="text-slate-400">x</span>
+                              <TeamBadge team={g.team2} size={18} />
+                              <span>{g.team2}</span>
                             </div>
                             <div className="mt-1 text-xs text-slate-500">{fmtKickoff(g.kickoff_at)}</div>
                           </div>
@@ -300,8 +391,12 @@ export default function HomePage() {
                           {data.games.map((g, rowIdx) => (
                             <tr key={g.id} className={rowIdx % 2 === 0 ? "bg-white" : "bg-slate-50"}>
                               <td className="sticky left-0 z-10 bg-white px-3 py-3 text-sm text-slate-900 ring-1 ring-slate-200">
-                                <div className="font-semibold">
-                                  {g.team1} <span className="text-slate-400">x</span> {g.team2}
+                                <div className="flex items-center gap-1.5 font-semibold">
+                                  <span>{g.team1}</span>
+                                  <TeamBadge team={g.team1} size={18} />
+                                  <span className="text-slate-400">x</span>
+                                  <TeamBadge team={g.team2} size={18} />
+                                  <span>{g.team2}</span>
                                 </div>
                                 <div className="mt-1 text-xs text-slate-500">{fmtKickoff(g.kickoff_at)}</div>
                               </td>

@@ -45,6 +45,26 @@ export async function GET(req: Request) {
     const url = new URL(req.url);
     const round = Number(url.searchParams.get("round") || "");
     const requestedChampId = (url.searchParams.get("championshipId") ?? "").trim();
+    const requestedGroupId = (url.searchParams.get("groupId") ?? "").trim();
+
+    const [group] = requestedGroupId
+      ? await sql`
+          select id, name, invite_code
+          from public.groups
+          where id = ${requestedGroupId}
+          limit 1
+        `
+      : await sql`
+          select id, name, invite_code
+          from public.groups
+          where active = true
+          order by created_at asc
+          limit 1
+        `;
+
+    if (!group) {
+      return NextResponse.json({ error: "grupo não encontrado" }, { status: 404 });
+    }
 
     const [championship] = requestedChampId
       ? await sql`
@@ -85,10 +105,12 @@ export async function GET(req: Request) {
       : null;
 
     const players = (await sql`
-      select id, name
-      from public.players
-      where active = true
-      order by name asc
+      select p.id, p.name
+      from public.players p
+      join public.group_members gm on gm.player_id = p.id
+      where gm.group_id = ${group.id}
+        and p.active = true
+      order by p.name asc
     `) as any[];
 
     const games = (await sql`
@@ -108,7 +130,8 @@ export async function GET(req: Request) {
       ? ((await sql`
           select game_id, player_id, encrypted_choice
           from public.picks
-          where game_id = any(${games.map((g) => g.id)})
+          where group_id = ${group.id}
+            and game_id = any(${games.map((g) => g.id)})
         `) as any[])
       : [];
 
@@ -159,7 +182,6 @@ export async function GET(req: Request) {
       return { playerId: pl.id, name: pl.name, totalRound: total };
     });
 
-    // Busca jogos com placar até a rodada consultada (<= round)
     const gamesScoredUpToRound = (await sql`
       select g.id, g.score1, g.score2, b.round
       from public.games g
@@ -182,7 +204,8 @@ export async function GET(req: Request) {
       ? ((await sql`
           select game_id, player_id, encrypted_choice
           from public.picks
-          where game_id = any(${gamesScoredUpToRound.map((g) => g.id)})
+          where group_id = ${group.id}
+            and game_id = any(${gamesScoredUpToRound.map((g) => g.id)})
         `) as any[])
       : [];
 
@@ -217,7 +240,6 @@ export async function GET(req: Request) {
         row.totalOverall += pts;
       }
 
-      // Se o jogo for de uma rodada anterior (< round), entra no acumulado anterior
       if (gameInfo.round < round) {
         const prevRow = prevMap.get(p.player_id);
         if (prevRow) {
@@ -239,6 +261,7 @@ export async function GET(req: Request) {
     );
 
     return NextResponse.json({
+      group,
       championship,
       round: block.round,
       isRevealed,

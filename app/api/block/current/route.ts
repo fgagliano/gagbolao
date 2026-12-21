@@ -10,8 +10,23 @@ type Choice = "TEAM1" | "DRAW" | "TEAM2";
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const requestedChampId = (url.searchParams.get("championshipId") ?? "").trim();
+  const requestedGroupId = (url.searchParams.get("groupId") ?? "").trim();
 
-  // Resolve o campeonato alvo (informado > 1º ativo > mais recente)
+  const [group] = requestedGroupId
+    ? await sql`
+        select id, name, invite_code
+        from public.groups
+        where id = ${requestedGroupId}
+        limit 1
+      `
+    : await sql`
+        select id, name, invite_code
+        from public.groups
+        where active = true
+        order by created_at asc
+        limit 1
+      `;
+
   const [championship] = requestedChampId
     ? await sql`
         select id, name, year, active, total_rounds, games_per_round
@@ -28,6 +43,7 @@ export async function GET(req: Request) {
 
   if (!championship) {
     const res = NextResponse.json({
+      group: group ?? null,
       championship: null,
       block: null,
       players: [],
@@ -39,7 +55,6 @@ export async function GET(req: Request) {
     return res;
   }
 
-  // 1) Próxima rodada ainda aberta para palpites (menor round com kickoff futuro)
   let [block] = await sql`
     select b.id, b.round
     from public.blocks b
@@ -51,7 +66,6 @@ export async function GET(req: Request) {
     limit 1
   `;
 
-  // 2) Fallback: se todas as rodadas cadastradas já começaram/encerraram, pega a última
   if (!block) {
     [block] = await sql`
       select id, round
@@ -64,6 +78,7 @@ export async function GET(req: Request) {
 
   if (!block) {
     const res = NextResponse.json({
+      group: group ?? null,
       championship,
       block: null,
       players: [],
@@ -75,12 +90,21 @@ export async function GET(req: Request) {
     return res;
   }
 
-  const players = await sql`
-    select id, name
-    from public.players
-    where active = true
-    order by name asc
-  `;
+  const players = group
+    ? await sql`
+        select p.id, p.name
+        from public.players p
+        join public.group_members gm on gm.player_id = p.id
+        where gm.group_id = ${group.id}
+          and p.active = true
+        order by p.name asc
+      `
+    : await sql`
+        select id, name
+        from public.players
+        where active = true
+        order by name asc
+      `;
 
   const games = await sql`
     select id, kickoff_at, team1, team2, score1, score2
@@ -100,11 +124,12 @@ export async function GET(req: Request) {
   const isRevealed = kickoffMin ? now >= new Date(kickoffMin) : false;
 
   const picks =
-    games.length > 0
+    games.length > 0 && group
       ? await sql`
           select game_id, player_id, encrypted_choice
           from public.picks
-          where game_id = any(${games.map((g: any) => g.id)})
+          where group_id = ${group.id}
+            and game_id = any(${games.map((g: any) => g.id)})
         `
       : [];
 
@@ -135,6 +160,7 @@ export async function GET(req: Request) {
   );
 
   const res = NextResponse.json({
+    group: group ?? null,
     championship,
     block: { id: block.id, round: block.round, kickoffMin },
     players,
