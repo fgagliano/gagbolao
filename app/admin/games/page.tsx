@@ -122,7 +122,7 @@ export default function AdminGamesPage() {
   const [resetPlayerId, setResetPlayerId] = useState<string>("");
   const [busyResetPass, setBusyResetPass] = useState(false);
 
-  // Gerenciamento de Grupos
+  // Gerenciamento de Grupos e Participantes
   const [adminGroups, setAdminGroups] = useState<AdminGroup[]>([]);
   const [selectedAdminGroupId, setSelectedAdminGroupId] = useState<string>("");
   const [showGroupForm, setShowGroupForm] = useState(false);
@@ -132,6 +132,8 @@ export default function AdminGamesPage() {
   const [groupActive, setGroupActive] = useState(true);
   const [busyGroup, setBusyGroup] = useState(false);
   const [addMemberPlayerId, setAddMemberPlayerId] = useState("");
+  const [newPlayerName, setNewPlayerName] = useState("");
+  const [busyNewPlayer, setBusyNewPlayer] = useState(false);
 
   async function fetchAdminGroups(preferredId?: string) {
     const r = await fetch(`/api/groups?all=1&ts=${Date.now()}`, { cache: "no-store" });
@@ -194,8 +196,19 @@ export default function AdminGamesPage() {
     }
   }
 
-  async function handleMember(action: "add_member" | "remove_member", playerId: string) {
+  async function handleMember(
+    action: "add_member" | "remove_member",
+    playerId: string,
+    playerName?: string
+  ) {
     if (!selectedAdminGroupId || !playerId) return;
+    if (action === "remove_member") {
+      const ok = window.confirm(
+        `Remover "${playerName || "este participante"}" do grupo "${currentAdminGroup?.name}"?\n\nOs palpites já registrados não são apagados e voltam se ele for readicionado.`
+      );
+      if (!ok) return;
+    }
+
     const r = await fetch("/api/groups/join", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -204,6 +217,52 @@ export default function AdminGamesPage() {
     if (r.ok) {
       setAddMemberPlayerId("");
       await fetchAdminGroups(selectedAdminGroupId);
+      setMsg(
+        action === "add_member"
+          ? "✅ Participante adicionado ao grupo."
+          : "✅ Participante removido do grupo."
+      );
+      setMsgKind("ok");
+    }
+  }
+
+  async function createAndAddPlayer() {
+    const trimmed = newPlayerName.trim();
+    if (!trimmed || !selectedAdminGroupId) return;
+    setBusyNewPlayer(true);
+    setMsg(null);
+    setMsgKind(null);
+
+    try {
+      const r = await fetch("/api/players", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: trimmed, groupId: selectedAdminGroupId }),
+      });
+      const j = await r.json();
+      if (!r.ok) {
+        setMsg(j?.error || "Erro ao cadastrar participante.");
+        setMsgKind("err");
+        return;
+      }
+
+      setNewPlayerName("");
+      await fetchAdminGroups(selectedAdminGroupId);
+      if (j.player) {
+        setPlayers((prev) =>
+          prev.some((p) => p.id === j.player.id)
+            ? prev
+            : [...prev, { id: j.player.id, name: j.player.name }].sort((a, b) =>
+              a.name.localeCompare(b.name)
+            )
+        );
+      }
+      setMsg(
+        `✅ Participante "${j.player?.name}" cadastrado e incluído em "${currentAdminGroup?.name}". No 1º acesso, ele cria a senha.`
+      );
+      setMsgKind("ok");
+    } finally {
+      setBusyNewPlayer(false);
     }
   }
 
@@ -550,7 +609,7 @@ export default function AdminGamesPage() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">Admin</h1>
             <p className="mt-1 text-sm text-slate-600">
-              Gerencie os grupos, campeonatos, jogos da rodada e placares.
+              Gerencie os grupos, participantes, campeonatos, jogos e placares.
             </p>
           </div>
 
@@ -562,14 +621,17 @@ export default function AdminGamesPage() {
           </a>
         </div>
 
-        {/* CARD DE GRUPOS */}
+        {/* CARD DE GRUPOS E PARTICIPANTES */}
         <div className="mt-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div className="flex-1">
               <label className="block text-sm font-semibold text-slate-800">Grupos</label>
               <select
                 value={selectedAdminGroupId}
-                onChange={(e) => setSelectedAdminGroupId(e.target.value)}
+                onChange={(e) => {
+                  setSelectedAdminGroupId(e.target.value);
+                  setShowGroupForm(false);
+                }}
                 className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
                 {adminGroups.map((g) => (
@@ -584,10 +646,10 @@ export default function AdminGamesPage() {
               {currentAdminGroup && (
                 <button
                   type="button"
-                  onClick={openEditGroupForm}
+                  onClick={() => (showGroupForm ? setShowGroupForm(false) : openEditGroupForm())}
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  Editar
+                  {showGroupForm ? "Fechar Edição" : "Editar"}
                 </button>
               )}
               <button
@@ -659,9 +721,17 @@ export default function AdminGamesPage() {
           {/* Membros do grupo selecionado */}
           {currentAdminGroup && (
             <div className="mt-4 border-t border-slate-100 pt-3">
-              <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                Membros em {currentAdminGroup.name} ({currentAdminGroup.members?.length || 0})
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  Membros em {currentAdminGroup.name} ({currentAdminGroup.members?.length || 0})
+                </div>
+                {showGroupForm && (
+                  <span className="text-[11px] font-medium text-amber-700">
+                    Modo edição: clique no × para remover
+                  </span>
+                )}
               </div>
+
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {(currentAdminGroup.members || []).map((m) => (
                   <span
@@ -669,42 +739,76 @@ export default function AdminGamesPage() {
                     className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-800"
                   >
                     {m.name}
-                    <button
-                      type="button"
-                      title="Remover do grupo"
-                      onClick={() => handleMember("remove_member", m.id)}
-                      className="text-slate-400 hover:text-rose-600"
-                    >
-                      ×
-                    </button>
+                    {showGroupForm && (
+                      <button
+                        type="button"
+                        title="Remover do grupo"
+                        onClick={() => handleMember("remove_member", m.id, m.name)}
+                        className="ml-0.5 rounded-full px-1 text-rose-600 hover:bg-rose-100"
+                      >
+                        ×
+                      </button>
+                    )}
                   </span>
                 ))}
               </div>
 
-              {nonMembers.length > 0 && (
-                <div className="mt-3 flex items-center gap-2">
-                  <select
-                    value={addMemberPlayerId}
-                    onChange={(e) => setAddMemberPlayerId(e.target.value)}
-                    className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
-                  >
-                    <option value="">Adicionar jogador existente ao grupo…</option>
-                    {nonMembers.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
+              {/* Adicionar jogador existente + Cadastrar novo participante */}
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                    Incluir participante já cadastrado
+                  </label>
+                  <div className="mt-1 flex items-center gap-2">
+                    <select
+                      value={addMemberPlayerId}
+                      onChange={(e) => setAddMemberPlayerId(e.target.value)}
+                      className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                    >
+                      <option value="">
+                        {nonMembers.length > 0
+                          ? "Selecione o jogador…"
+                          : "Todos já estão no grupo"}
                       </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={!addMemberPlayerId}
-                    onClick={() => handleMember("add_member", addMemberPlayerId)}
-                    className="rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
-                  >
-                    + Adicionar
-                  </button>
+                      {nonMembers.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={!addMemberPlayerId}
+                      onClick={() => handleMember("add_member", addMemberPlayerId)}
+                      className="shrink-0 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
+                    >
+                      + Incluir
+                    </button>
+                  </div>
                 </div>
-              )}
+
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                    Cadastrar novo participante no grupo
+                  </label>
+                  <div className="mt-1 flex items-center gap-2">
+                    <input
+                      value={newPlayerName}
+                      onChange={(e) => setNewPlayerName(e.target.value)}
+                      placeholder="Nome do novo jogador"
+                      className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                    />
+                    <button
+                      type="button"
+                      disabled={busyNewPlayer || newPlayerName.trim().length < 2}
+                      onClick={createAndAddPlayer}
+                      className="shrink-0 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+                    >
+                      {busyNewPlayer ? "Salvando…" : "+ Criar"}
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
         </div>

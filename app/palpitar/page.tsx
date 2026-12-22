@@ -1,10 +1,10 @@
 "use client";
 
-import { getTeamBadge } from "@/lib/badges";
+import { getTeamBadge, getTeamShortName } from "@/lib/badges";
 import { formatChampLabel } from "@/lib/season";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
-type Cell = { status: "MISSING" | "SENT" | "REVEALED"; text: string | null };
+type Choice = "TEAM1" | "DRAW" | "TEAM2";
 
 type Group = {
   id: string;
@@ -17,8 +17,6 @@ type Championship = {
   name: string;
   year: number;
   active: boolean;
-  total_rounds: number;
-  games_per_round: number;
 };
 
 type ApiResp = {
@@ -26,41 +24,24 @@ type ApiResp = {
   championship?: Championship | null;
   block: { id: string; round: number; kickoffMin: string | null } | null;
   players: { id: string; name: string }[];
-  games: {
-    id: string;
-    kickoff_at: string;
-    team1: string;
-    team2: string;
-    score1: number | null;
-    score2: number | null;
-  }[];
+  games: { id: string; kickoff_at: string; team1: string; team2: string }[];
   isRevealed: boolean;
-  grid: Cell[][];
+  grid: any[][];
 };
+
+type MeResp = { ok: boolean; player?: { id: string; name: string } };
 
 const CHAMP_STORAGE_KEY = "gagbolao_selected_champ_id";
 const GROUP_STORAGE_KEY = "gagbolao_selected_group_id";
 
-function fmtKickoff(iso: string) {
+function fmt(iso: string) {
   const d = new Date(iso);
   return d.toLocaleString("pt-BR", {
-    weekday: "short",
     day: "2-digit",
     month: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
   });
-}
-
-function Dot({ kind }: { kind: "red" | "green" }) {
-  return (
-    <span
-      className={[
-        "inline-block h-4 w-4 rounded-full ring-2 ring-white shadow-sm",
-        kind === "green" ? "bg-emerald-500" : "bg-rose-500",
-      ].join(" ")}
-    />
-  );
 }
 
 function Badge({ revealed }: { revealed: boolean }) {
@@ -75,7 +56,7 @@ function Badge({ revealed }: { revealed: boolean }) {
   );
 }
 
-function TeamBadge({ team, size = 18 }: { team: string; size?: number }) {
+function TeamBadge({ team, size = 20 }: { team: string; size?: number }) {
   const src = getTeamBadge(team);
   if (!src) return null;
   return (
@@ -89,366 +70,453 @@ function TeamBadge({ team, size = 18 }: { team: string; size?: number }) {
   );
 }
 
-export default function HomePage() {
+export default function PalpitarPage() {
   const [groups, setGroups] = useState<Group[]>([]);
   const [selectedGroupId, setSelectedGroupId] = useState<string>("");
+  const [inviteCode, setInviteCode] = useState<string>("");
+  const [busyJoin, setBusyJoin] = useState(false);
 
   const [activeChamps, setActiveChamps] = useState<Championship[]>([]);
   const [selectedChampId, setSelectedChampId] = useState<string>("");
 
   const [data, setData] = useState<ApiResp | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [me, setMe] = useState<{ id: string; name: string } | null>(null);
+  const [saved, setSaved] = useState<Record<string, Choice>>({});
+
+  const [msg, setMsg] = useState<string | null>(null);
+  const [msgKind, setMsgKind] = useState<"ok" | "err" | null>(null);
+
+  const [busyKey, setBusyKey] = useState<string | null>(null);
 
   async function load(champId?: string, groupId?: string) {
-    setLoading(true);
-    setErr(null);
-    try {
-      const params = new URLSearchParams();
-      if (champId) params.set("championshipId", champId);
-      if (groupId) params.set("groupId", groupId);
-      const qs = params.toString() ? `?${params.toString()}` : "";
+    const params = new URLSearchParams();
+    if (champId) params.set("championshipId", champId);
+    if (groupId) params.set("groupId", groupId);
+    const qs = params.toString() ? `?${params.toString()}` : "";
 
-      const r = await fetch(`/api/block/current${qs}`, { cache: "no-store" });
-      const j = (await r.json()) as ApiResp;
-      setData(j);
-
-      if (!champId && j.championship?.id) {
-        setSelectedChampId(j.championship.id);
-        localStorage.setItem(CHAMP_STORAGE_KEY, j.championship.id);
-      }
-      if (!groupId && j.group?.id) {
-        setSelectedGroupId(j.group.id);
-        localStorage.setItem(GROUP_STORAGE_KEY, j.group.id);
-      }
-    } catch {
-      setErr("Falha ao carregar /api/block/current");
-    } finally {
-      setLoading(false);
+    const r = await fetch(`/api/block/current${qs}`, { cache: "no-store" });
+    const j = await r.json();
+    setData(j);
+    if (!champId && j?.championship?.id) {
+      setSelectedChampId(j.championship.id);
+      localStorage.setItem(CHAMP_STORAGE_KEY, j.championship.id);
     }
+    if (!groupId && j?.group?.id) {
+      setSelectedGroupId(j.group.id);
+      localStorage.setItem(GROUP_STORAGE_KEY, j.group.id);
+    }
+  }
+
+  async function loadMe() {
+    const r = await fetch("/api/auth/me", { cache: "no-store" });
+    const j = (await r.json()) as MeResp;
+    if (!r.ok || !j?.ok || !j.player) {
+      setMe(null);
+      return;
+    }
+    setMe(j.player);
+  }
+
+  async function loadSaved(groupId?: string) {
+    const qs = groupId ? `?groupId=${encodeURIComponent(groupId)}` : "";
+    const r = await fetch(`/api/pick/get${qs}`, { cache: "no-store" });
+    const j = await r.json();
+    setSaved(j?.picks || {});
+  }
+
+  async function refreshGroups(preferredId?: string) {
+    const r = await fetch("/api/groups", { cache: "no-store" });
+    const j = await r.json();
+    const list: Group[] = j?.groups ?? [];
+    setGroups(list);
+
+    const savedId = preferredId || localStorage.getItem(GROUP_STORAGE_KEY) || "";
+    const valid = list.find((g) => g.id === savedId);
+    const targetId = valid?.id ?? list[0]?.id ?? "";
+    if (targetId) {
+      setSelectedGroupId(targetId);
+      localStorage.setItem(GROUP_STORAGE_KEY, targetId);
+    }
+    return targetId;
   }
 
   useEffect(() => {
     (async () => {
+      await loadMe();
+      const firstGroupId = await refreshGroups();
+
       try {
-        const [rGroups, rChamps] = await Promise.all([
-          fetch("/api/groups", { cache: "no-store" }),
-          fetch("/api/championships", { cache: "no-store" }),
-        ]);
-
-        const jGroups = await rGroups.json();
-        const groupList: Group[] = jGroups?.groups ?? [];
-        setGroups(groupList);
-
-        const savedGroupId = localStorage.getItem(GROUP_STORAGE_KEY) || "";
-        const validGroup = groupList.find((g) => g.id === savedGroupId);
-        const firstGroupId = validGroup?.id ?? groupList[0]?.id ?? "";
-        if (firstGroupId) {
-          setSelectedGroupId(firstGroupId);
-          localStorage.setItem(GROUP_STORAGE_KEY, firstGroupId);
-        }
-
-        const jChamps = await rChamps.json();
-        const all: Championship[] = jChamps?.championships ?? [];
+        const r = await fetch("/api/championships", { cache: "no-store" });
+        const j = await r.json();
+        const all: Championship[] = j?.championships ?? [];
         const actives = all.filter((c) => c.active);
         setActiveChamps(actives);
 
-        const savedChampId = localStorage.getItem(CHAMP_STORAGE_KEY) || "";
-        const validChamp = actives.find((c) => c.id === savedChampId);
-        const firstChampId = validChamp?.id ?? actives[0]?.id ?? all[0]?.id ?? "";
+        const savedId = localStorage.getItem(CHAMP_STORAGE_KEY) || "";
+        const validSaved = actives.find((c) => c.id === savedId);
+        const firstChampId = validSaved?.id ?? actives[0]?.id ?? all[0]?.id ?? "";
+
         if (firstChampId) {
           setSelectedChampId(firstChampId);
           localStorage.setItem(CHAMP_STORAGE_KEY, firstChampId);
         }
-
         await load(firstChampId || undefined, firstGroupId || undefined);
       } catch {
-        await load();
+        await load(undefined, firstGroupId || undefined);
       }
+      await loadSaved(firstGroupId || undefined);
     })();
   }, []);
 
-  useEffect(() => {
-    if (!selectedChampId && !selectedGroupId) return;
-    const t = setInterval(
-      () => load(selectedChampId || undefined, selectedGroupId || undefined),
-      30_000
-    );
-    return () => clearInterval(t);
-  }, [selectedChampId, selectedGroupId]);
+  async function joinGroup() {
+    if (!inviteCode.trim()) return;
+    setBusyJoin(true);
+    setMsg(null);
+    setMsgKind(null);
 
-  const title = useMemo(() => {
-    const champLabel = data?.championship
-      ? formatChampLabel(data.championship.name, data.championship.year)
-      : "GagBolão";
-    if (!data?.block) return champLabel;
-    return `${champLabel} — Rodada ${data.block.round}`;
-  }, [data?.championship, data?.block]);
+    try {
+      const r = await fetch("/api/groups/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ inviteCode }),
+      });
+      const j = await r.json();
+      if (!r.ok) {
+        setMsg(j?.error || "Código inválido.");
+        setMsgKind("err");
+        return;
+      }
 
-  const hasBlock = !!data?.block;
-  const hasGames = (data?.games?.length || 0) > 0;
+      setInviteCode("");
+      const newGroupId = await refreshGroups(j.group?.id);
+      await load(selectedChampId || undefined, newGroupId || undefined);
+      await loadSaved(newGroupId || undefined);
+      setMsg(`✅ Você entrou no grupo "${j.group?.name}"!`);
+      setMsgKind("ok");
+    } finally {
+      setBusyJoin(false);
+    }
+  }
+
+  async function sendPick(gameId: string, choice: Choice) {
+    if (!me?.id) {
+      setMsg("Você não está logado.");
+      setMsgKind("err");
+      return;
+    }
+
+    if (data?.isRevealed) {
+      setMsg("Palpites travados (kickoff do bloco já iniciou).");
+      setMsgKind("err");
+      return;
+    }
+
+    setMsg(null);
+    setMsgKind(null);
+
+    const key = `${gameId}:${choice}`;
+    setBusyKey(key);
+
+    try {
+      const r = await fetch("/api/pick", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ gameId, choice, groupId: selectedGroupId }),
+      });
+
+      const j = await r.json();
+      if (!r.ok) {
+        setMsg(j?.error || "Erro ao enviar palpite");
+        setMsgKind("err");
+        return;
+      }
+
+      setSaved((prev) => ({ ...prev, [gameId]: choice }));
+      setMsg("✅ Palpite salvo.");
+      setMsgKind("ok");
+
+      await load(selectedChampId || undefined, selectedGroupId || undefined);
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    window.location.href = "/";
+  }
 
   return (
     <main className="min-h-screen bg-slate-50 p-4 sm:p-6">
-      <a
-        href="#"
-        onClick={(e) => {
-          e.preventDefault();
-          const pass = prompt("");
-          if (pass === "10") window.location.href = "/admin/games";
-        }}
-        className="fixed right-3 top-3 z-50 select-none text-xl opacity-30 hover:opacity-80"
-        aria-label="."
-        title="."
-      >
-        🧩
-      </a>
-
-      {/* SELETOR DE GRUPO (quando houver mais de 1) */}
-      {groups.length > 0 && (
-        <div className="mx-auto mb-3 flex max-w-6xl flex-wrap items-center gap-2">
-          <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
-            Grupo:
-          </span>
-          {groups.map((g) => {
-            const isSelected = g.id === selectedGroupId;
-            return (
-              <button
-                key={g.id}
-                type="button"
-                onClick={() => {
-                  setSelectedGroupId(g.id);
-                  localStorage.setItem(GROUP_STORAGE_KEY, g.id);
-                  load(selectedChampId || undefined, g.id);
-                }}
-                className={[
-                  "rounded-2xl px-3.5 py-1.5 text-xs font-bold transition shadow-sm ring-1",
-                  isSelected
-                    ? "bg-emerald-700 text-white ring-emerald-700"
-                    : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-100",
-                ].join(" ")}
-              >
-                {g.name}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* SELETOR DE CAMPEONATOS ATIVOS SIMULTÂNEOS */}
-      {activeChamps.length > 1 && (
-        <div className="mx-auto mb-4 flex max-w-6xl flex-wrap gap-2">
-          {activeChamps.map((c) => {
-            const isSelected = c.id === selectedChampId;
-            return (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => {
-                  setSelectedChampId(c.id);
-                  localStorage.setItem(CHAMP_STORAGE_KEY, c.id);
-                  load(c.id, selectedGroupId || undefined);
-                }}
-                className={[
-                  "rounded-2xl px-4 py-2 text-sm font-bold transition shadow-sm ring-1",
-                  isSelected
-                    ? "bg-slate-900 text-white ring-slate-900"
-                    : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-100",
-                ].join(" ")}
-              >
-                {formatChampLabel(c.name, c.year)}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* AÇÕES PRINCIPAIS (TOPO) */}
-      <div className="mx-auto mb-4 grid max-w-6xl grid-cols-1 gap-3 sm:grid-cols-2">
-        <a
-          href="/palpitar"
-          className="group rounded-2xl bg-emerald-600 p-6 text-center shadow-sm ring-1 ring-emerald-600 transition hover:bg-emerald-700"
-        >
-          <div className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
-            Dê seus Palpites
-          </div>
-        </a>
-
-        <a
-          href="/resultados"
-          className="group rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-slate-200 transition hover:bg-blue-50 hover:ring-blue-200"
-        >
-          <div className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl group-hover:text-blue-800">
-            Confira o Extrato da Rodada
-          </div>
-        </a>
-      </div>
-
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-3xl">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">{title}</h1>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+              Palpitar
+            </h1>
             <p className="mt-1 text-sm text-slate-600">
-              Antes do kickoff do primeiro jogo, você só vê se o palpite foi enviado (🔴/🟢). No kickoff, revela.
+              Envie seus palpites do bloco atual no grupo selecionado.
             </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <a
+              href="/"
+              className="rounded-2xl bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
+            >
+              Home
+            </a>
+
+            {me && (
+              <button
+                onClick={logout}
+                className="rounded-2xl bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
+              >
+                Sair
+              </button>
+            )}
           </div>
         </div>
 
+        {/* SELETOR DE GRUPO + ENTRAR POR CÓDIGO */}
         <div className="mt-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
-          {loading && <p className="text-sm text-slate-600">Carregando…</p>}
-          {err && <p className="text-sm text-rose-600">{err}</p>}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div className="flex-1">
+              <label className="block text-xs font-bold uppercase tracking-wide text-slate-500">
+                Grupo ativo
+              </label>
+              <select
+                value={selectedGroupId}
+                onChange={async (e) => {
+                  const gid = e.target.value;
+                  setSelectedGroupId(gid);
+                  localStorage.setItem(GROUP_STORAGE_KEY, gid);
+                  setMsg(null);
+                  await load(selectedChampId || undefined, gid);
+                  await loadSaved(gid);
+                }}
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              >
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          {!loading && !err && data && (
-            <>
-              {!hasBlock ? (
-                <p className="text-sm text-slate-700">
-                  Nenhum bloco cadastrado ainda para este campeonato. Use a tela Admin para lançar a rodada e os jogos.
-                </p>
-              ) : !hasGames ? (
-                <p className="text-sm text-slate-700">Bloco existe, mas não há jogos cadastrados nele.</p>
-              ) : (
+            {me && (
+              <div className="flex items-center gap-2">
+                <input
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value)}
+                  placeholder="Código de convite"
+                  className="w-40 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm uppercase text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+                <button
+                  type="button"
+                  disabled={busyJoin || !inviteCode.trim()}
+                  onClick={joinGroup}
+                  className="rounded-xl bg-slate-900 px-3.5 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                >
+                  {busyJoin ? "Entrando…" : "Entrar"}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* SELETOR DE CAMPEONATOS ATIVOS SIMULTÂNEOS */}
+        {activeChamps.length > 1 && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {activeChamps.map((c) => {
+              const isSelected = c.id === selectedChampId;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedChampId(c.id);
+                    localStorage.setItem(CHAMP_STORAGE_KEY, c.id);
+                    setMsg(null);
+                    load(c.id, selectedGroupId || undefined);
+                  }}
+                  className={[
+                    "rounded-2xl px-4 py-2 text-sm font-bold transition shadow-sm ring-1",
+                    isSelected
+                      ? "bg-slate-900 text-white ring-slate-900"
+                      : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-100",
+                  ].join(" ")}
+                >
+                  {formatChampLabel(c.name, c.year)}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="mt-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="text-sm font-semibold text-slate-700">Jogador</div>
+              <div className="mt-1 text-base font-extrabold text-slate-900">
+                {me ? me.name : "—"}
+              </div>
+            </div>
+
+            {data?.block && <Badge revealed={!!data.isRevealed} />}
+          </div>
+
+          {data?.championship && (
+            <div className="mt-3 text-xs text-slate-500">
+              Campeonato:{" "}
+              <span className="font-semibold text-slate-700">
+                {formatChampLabel(data.championship.name, data.championship.year)}
+              </span>
+              {data?.block && (
                 <>
-                  {/* ===== MOBILE: cards ===== */}
-                  <div className="space-y-3 sm:hidden">
-                    {data.games.map((g, rowIdx) => (
-                      <div key={g.id} className="rounded-2xl border border-slate-200 bg-white p-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900">
-                              <span>{g.team1}</span>
-                              <TeamBadge team={g.team1} size={18} />
-                              <span className="text-slate-400">x</span>
-                              <TeamBadge team={g.team2} size={18} />
-                              <span>{g.team2}</span>
-                            </div>
-                            <div className="mt-1 text-xs text-slate-500">{fmtKickoff(g.kickoff_at)}</div>
-                          </div>
-
-                          <Badge revealed={data.isRevealed} />
-                        </div>
-
-                        <div className="mt-3 overflow-hidden rounded-xl border border-slate-100">
-                          {data.players.map((p, colIdx) => {
-                            const cell = data.grid?.[rowIdx]?.[colIdx];
-                            const status = cell?.status ?? "MISSING";
-
-                            return (
-                              <div
-                                key={p.id}
-                                className="flex items-center justify-between px-3 py-2 odd:bg-white even:bg-slate-50"
-                              >
-                                <div className="text-sm font-medium text-slate-800">{p.name}</div>
-
-                                {!data.isRevealed ? (
-                                  <div title={status === "SENT" ? "Palpite enviado" : "Sem palpite"}>
-                                    {status === "SENT" ? <Dot kind="green" /> : <Dot kind="red" />}
-                                  </div>
-                                ) : (
-                                  <div className="text-sm font-semibold text-slate-900">
-                                    {cell?.text ?? "—"}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
-
-                    <div className="pt-1 text-xs text-slate-500">
-                      <span className="font-semibold">Status:</span>{" "}
-                      <span className="inline-flex items-center gap-1">
-                        <Dot kind="green" /> enviado
-                      </span>{" "}
-                      <span className="mx-2">•</span>
-                      <span className="inline-flex items-center gap-1">
-                        <Dot kind="red" /> pendente
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* ===== DESKTOP: tabela ===== */}
-                  <div className="hidden sm:block">
-                    <div className="-mx-4 sm:mx-0 overflow-x-auto">
-                      <table className="min-w-[900px] w-full border-separate border-spacing-0">
-                        <thead>
-                          <tr>
-                            <th className="sticky left-0 z-10 bg-white px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 ring-1 ring-slate-200">
-                              Jogo (data/hora)
-                            </th>
-                            {data.players.map((p) => (
-                              <th
-                                key={p.id}
-                                className="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wide text-slate-600 ring-1 ring-slate-200"
-                              >
-                                {p.name}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-
-                        <tbody>
-                          {data.games.map((g, rowIdx) => (
-                            <tr key={g.id} className={rowIdx % 2 === 0 ? "bg-white" : "bg-slate-50"}>
-                              <td className="sticky left-0 z-10 bg-white px-3 py-3 text-sm text-slate-900 ring-1 ring-slate-200">
-                                <div className="flex items-center gap-1.5 font-semibold">
-                                  <span>{g.team1}</span>
-                                  <TeamBadge team={g.team1} size={18} />
-                                  <span className="text-slate-400">x</span>
-                                  <TeamBadge team={g.team2} size={18} />
-                                  <span>{g.team2}</span>
-                                </div>
-                                <div className="mt-1 text-xs text-slate-500">{fmtKickoff(g.kickoff_at)}</div>
-                              </td>
-
-                              {data.players.map((p, colIdx) => {
-                                const cell = data.grid?.[rowIdx]?.[colIdx];
-                                const status = cell?.status ?? "MISSING";
-
-                                if (!data.isRevealed) {
-                                  return (
-                                    <td
-                                      key={p.id}
-                                      className="px-3 py-3 text-center ring-1 ring-slate-200"
-                                      title={status === "SENT" ? "Palpite enviado" : "Sem palpite"}
-                                    >
-                                      {status === "SENT" ? <Dot kind="green" /> : <Dot kind="red" />}
-                                    </td>
-                                  );
-                                }
-
-                                return (
-                                  <td
-                                    key={p.id}
-                                    className="px-3 py-3 text-center text-sm font-medium text-slate-900 ring-1 ring-slate-200"
-                                  >
-                                    {cell?.text ?? "—"}
-                                  </td>
-                                );
-                              })}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    <div className="mt-3 text-xs text-slate-500">
-                      <span className="font-semibold">Status:</span>{" "}
-                      <span className="inline-flex items-center gap-1">
-                        <Dot kind="green" /> enviado
-                      </span>{" "}
-                      <span className="mx-2">•</span>
-                      <span className="inline-flex items-center gap-1">
-                        <Dot kind="red" /> pendente
-                      </span>
-                      <span className="mx-2">•</span>
-                      <span>revela automaticamente no kickoff do 1º jogo do bloco</span>
-                    </div>
-                  </div>
+                  {" "}• Rodada{" "}
+                  <span className="font-semibold text-slate-700">
+                    {data.block.round}
+                  </span>{" "}
+                  — {data.isRevealed ? "Revelado" : "Aberto para palpites"}
                 </>
               )}
-            </>
+            </div>
           )}
+
+          {msg && (
+            <div
+              className={[
+                "mt-3 rounded-xl px-3 py-2 text-sm ring-1",
+                msgKind === "ok"
+                  ? "bg-emerald-50 text-emerald-800 ring-emerald-100"
+                  : "bg-rose-50 text-rose-700 ring-rose-100",
+              ].join(" ")}
+            >
+              {msg}
+            </div>
+          )}
+        </div>
+
+        <div className="mt-4 space-y-3">
+          {data?.games?.map((g) => {
+            const current = saved[g.id];
+
+            return (
+              <div
+                key={g.id}
+                className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200"
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-900">
+                      <span>{g.team1}</span>
+                      <TeamBadge team={g.team1} size={20} />
+                      <span className="text-slate-400">x</span>
+                      <TeamBadge team={g.team2} size={20} />
+                      <span>{g.team2}</span>
+                    </div>
+                    <div className="mt-1 text-xs text-slate-500">
+                      {fmt(g.kickoff_at)}
+                    </div>
+
+                    {current ? (
+                      <div className="mt-1 text-xs font-semibold text-emerald-700">
+                        ✅ Salvo
+                      </div>
+                    ) : (
+                      <div className="mt-1 text-xs text-slate-400">Pendente</div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  <button
+                    onClick={() => sendPick(g.id, "TEAM1")}
+                    disabled={busyKey !== null || !!data?.isRevealed}
+                    className={[
+                      "flex items-center justify-center gap-1.5 rounded-xl px-2 sm:px-3 py-2 text-sm font-semibold border transition active:scale-[0.99]",
+                      current === "TEAM1"
+                        ? "bg-emerald-600 text-white border-emerald-600"
+                        : "bg-white text-slate-900 border-slate-300 hover:bg-slate-50",
+                      busyKey !== null || !!data?.isRevealed
+                        ? "opacity-70 cursor-not-allowed"
+                        : "",
+                    ].join(" ")}
+                  >
+                    {busyKey === `${g.id}:TEAM1` ? (
+                      "Salvando…"
+                    ) : (
+                      <>
+                        <TeamBadge team={g.team1} size={18} />
+                        <span className="sm:hidden">
+                          {getTeamShortName(g.team1)}
+                        </span>
+                        <span className="hidden sm:inline truncate">
+                          {g.team1}
+                        </span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    onClick={() => sendPick(g.id, "DRAW")}
+                    disabled={busyKey !== null || !!data?.isRevealed}
+                    className={[
+                      "rounded-xl px-2 sm:px-3 py-2 text-sm font-semibold border transition active:scale-[0.99]",
+                      current === "DRAW"
+                        ? "bg-emerald-600 text-white border-emerald-600"
+                        : "bg-white text-slate-900 border-slate-300 hover:bg-slate-50",
+                      busyKey !== null || !!data?.isRevealed
+                        ? "opacity-70 cursor-not-allowed"
+                        : "",
+                    ].join(" ")}
+                  >
+                    {busyKey === `${g.id}:DRAW` ? "Salvando…" : "Empate"}
+                  </button>
+
+                  <button
+                    onClick={() => sendPick(g.id, "TEAM2")}
+                    disabled={busyKey !== null || !!data?.isRevealed}
+                    className={[
+                      "flex items-center justify-center gap-1.5 rounded-xl px-2 sm:px-3 py-2 text-sm font-semibold border transition active:scale-[0.99]",
+                      current === "TEAM2"
+                        ? "bg-emerald-600 text-white border-emerald-600"
+                        : "bg-white text-slate-900 border-slate-300 hover:bg-slate-50",
+                      busyKey !== null || !!data?.isRevealed
+                        ? "opacity-70 cursor-not-allowed"
+                        : "",
+                    ].join(" ")}
+                  >
+                    {busyKey === `${g.id}:TEAM2` ? (
+                      "Salvando…"
+                    ) : (
+                      <>
+                        <TeamBadge team={g.team2} size={18} />
+                        <span className="sm:hidden">
+                          {getTeamShortName(g.team2)}
+                        </span>
+                        <span className="hidden sm:inline truncate">
+                          {g.team2}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {data?.isRevealed && (
+                  <div className="mt-3 text-xs text-amber-700">
+                    Palpites travados (kickoff do bloco já iniciou).
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="mt-6 text-xs text-slate-500">
+          Dica: abra a Home para ver as bolinhas mudando para 🟢 conforme envia.
         </div>
       </div>
     </main>
