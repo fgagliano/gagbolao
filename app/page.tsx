@@ -404,15 +404,15 @@ export default function HomePage() {
                         <tbody>
                           {data.games.map((g, rowIdx) => (
                             <tr key={g.id} className={rowIdx % 2 === 0 ? "bg-white" : "bg-slate-50"}>
-                              <td className="sticky left-0 z-10 bg-white px-3 py-3 text-sm text-slate-900 ring-1 ring-slate-200">
-                                <div className="flex items-center gap-1.5 font-semibold">
-                                  <span>{g.team1}</span>
+                              <td className="sticky left-0 z-10 min-w-[240px] bg-white px-3 py-3 text-sm text-slate-900 ring-1 ring-slate-200">
+                                <div className="grid grid-cols-[1fr_auto_auto_auto_1fr] items-center gap-1.5 font-semibold">
+                                  <span className="truncate text-right">{g.team1}</span>
                                   <TeamBadge team={g.team1} size={18} />
-                                  <span className="text-slate-400">x</span>
+                                  <span className="px-0.5 text-center text-slate-400">x</span>
                                   <TeamBadge team={g.team2} size={18} />
-                                  <span>{g.team2}</span>
+                                  <span className="truncate text-left">{g.team2}</span>
                                 </div>
-                                <div className="mt-1 text-xs text-slate-500">{fmtKickoff(g.kickoff_at)}</div>
+                                <div className="mt-1 text-center text-xs text-slate-500">{fmtKickoff(g.kickoff_at)}</div>
                               </td>
 
                               {data.players.map((p, colIdx) => {
