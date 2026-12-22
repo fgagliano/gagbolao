@@ -1,8 +1,8 @@
 import "./globals.css";
 
 export const metadata = {
-  title: "FutPol",
-  description: "Bolão FutPol",
+  title: "GagBolão",
+  description: "Projeto Fábio Gagliano",
 };
 
 export default function RootLayout({
