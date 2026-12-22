@@ -34,12 +34,16 @@ export async function GET(req: Request) {
         where id = ${requestedChampId}
         limit 1
       `
-    : await sql`
-        select id, name, year, active, total_rounds, games_per_round
-        from public.championships
-        order by active desc, year desc, created_at desc
-        limit 1
-      `;
+    : group
+      ? await sql`
+          select c.id, c.name, c.year, c.active, c.total_rounds, c.games_per_round
+          from public.championships c
+          join public.group_championships gc on gc.championship_id = c.id
+          where gc.group_id = ${group.id}
+          order by c.active desc, c.year desc, c.created_at desc
+          limit 1
+        `
+      : [];
 
   if (!championship) {
     const res = NextResponse.json({

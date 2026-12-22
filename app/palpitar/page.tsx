@@ -140,26 +140,36 @@ export default function PalpitarPage() {
     return targetId;
   }
 
+  async function fetchGroupChamps(groupId: string, preferredChampId?: string) {
+    const qs = groupId ? `?groupId=${encodeURIComponent(groupId)}` : "";
+    const r = await fetch(`/api/championships${qs}`, { cache: "no-store" });
+    const j = await r.json();
+    const all: Championship[] = j?.championships ?? [];
+    const actives = all.filter((c) => c.active);
+    setActiveChamps(actives);
+
+    const validSaved = preferredChampId
+      ? actives.find((c) => c.id === preferredChampId) ?? all.find((c) => c.id === preferredChampId)
+      : undefined;
+    const nextChampId = validSaved?.id ?? actives[0]?.id ?? all[0]?.id ?? "";
+
+    setSelectedChampId(nextChampId);
+    if (nextChampId) {
+      localStorage.setItem(CHAMP_STORAGE_KEY, nextChampId);
+    } else {
+      localStorage.removeItem(CHAMP_STORAGE_KEY);
+    }
+    return nextChampId;
+  }
+
   useEffect(() => {
     (async () => {
       await loadMe();
       const firstGroupId = await refreshGroups();
 
       try {
-        const r = await fetch("/api/championships", { cache: "no-store" });
-        const j = await r.json();
-        const all: Championship[] = j?.championships ?? [];
-        const actives = all.filter((c) => c.active);
-        setActiveChamps(actives);
-
         const savedId = localStorage.getItem(CHAMP_STORAGE_KEY) || "";
-        const validSaved = actives.find((c) => c.id === savedId);
-        const firstChampId = validSaved?.id ?? actives[0]?.id ?? all[0]?.id ?? "";
-
-        if (firstChampId) {
-          setSelectedChampId(firstChampId);
-          localStorage.setItem(CHAMP_STORAGE_KEY, firstChampId);
-        }
+        const firstChampId = await fetchGroupChamps(firstGroupId, savedId);
         await load(firstChampId || undefined, firstGroupId || undefined);
       } catch {
         await load(undefined, firstGroupId || undefined);
@@ -189,7 +199,8 @@ export default function PalpitarPage() {
 
       setInviteCode("");
       const newGroupId = await refreshGroups(j.group?.id);
-      await load(selectedChampId || undefined, newGroupId || undefined);
+      const nextChampId = await fetchGroupChamps(newGroupId);
+      await load(nextChampId || undefined, newGroupId || undefined);
       await loadSaved(newGroupId || undefined);
       setMsg(`✅ Você entrou no grupo "${j.group?.name}"!`);
       setMsgKind("ok");
@@ -292,7 +303,8 @@ export default function PalpitarPage() {
                   setSelectedGroupId(gid);
                   localStorage.setItem(GROUP_STORAGE_KEY, gid);
                   setMsg(null);
-                  await load(selectedChampId || undefined, gid);
+                  const nextChampId = await fetchGroupChamps(gid);
+                  await load(nextChampId || undefined, gid);
                   await loadSaved(gid);
                 }}
                 className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
@@ -367,7 +379,7 @@ export default function PalpitarPage() {
             {data?.block && <Badge revealed={!!data.isRevealed} />}
           </div>
 
-          {data?.championship && (
+          {data?.championship ? (
             <div className="mt-3 text-xs text-slate-500">
               Campeonato:{" "}
               <span className="font-semibold text-slate-700">
@@ -382,6 +394,10 @@ export default function PalpitarPage() {
                   — {data.isRevealed ? "Revelado" : "Aberto para palpites"}
                 </>
               )}
+            </div>
+          ) : (
+            <div className="mt-3 text-xs text-amber-700">
+              Nenhum campeonato vinculado a este grupo ainda.
             </div>
           )}
 

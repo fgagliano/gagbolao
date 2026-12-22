@@ -128,14 +128,32 @@ export default function HomePage() {
     }
   }
 
+  async function fetchGroupChamps(groupId: string, preferredChampId?: string) {
+    const qs = groupId ? `?groupId=${encodeURIComponent(groupId)}` : "";
+    const rChamps = await fetch(`/api/championships${qs}`, { cache: "no-store" });
+    const jChamps = await rChamps.json();
+    const all: Championship[] = jChamps?.championships ?? [];
+    const actives = all.filter((c) => c.active);
+    setActiveChamps(actives);
+
+    const validChamp = preferredChampId
+      ? actives.find((c) => c.id === preferredChampId) ?? all.find((c) => c.id === preferredChampId)
+      : undefined;
+    const nextChampId = validChamp?.id ?? actives[0]?.id ?? all[0]?.id ?? "";
+
+    setSelectedChampId(nextChampId);
+    if (nextChampId) {
+      localStorage.setItem(CHAMP_STORAGE_KEY, nextChampId);
+    } else {
+      localStorage.removeItem(CHAMP_STORAGE_KEY);
+    }
+    return nextChampId;
+  }
+
   useEffect(() => {
     (async () => {
       try {
-        const [rGroups, rChamps] = await Promise.all([
-          fetch("/api/groups", { cache: "no-store" }),
-          fetch("/api/championships", { cache: "no-store" }),
-        ]);
-
+        const rGroups = await fetch("/api/groups", { cache: "no-store" });
         const jGroups = await rGroups.json();
         const groupList: Group[] = jGroups?.groups ?? [];
         setGroups(groupList);
@@ -148,18 +166,8 @@ export default function HomePage() {
           localStorage.setItem(GROUP_STORAGE_KEY, firstGroupId);
         }
 
-        const jChamps = await rChamps.json();
-        const all: Championship[] = jChamps?.championships ?? [];
-        const actives = all.filter((c) => c.active);
-        setActiveChamps(actives);
-
         const savedChampId = localStorage.getItem(CHAMP_STORAGE_KEY) || "";
-        const validChamp = actives.find((c) => c.id === savedChampId);
-        const firstChampId = validChamp?.id ?? actives[0]?.id ?? all[0]?.id ?? "";
-        if (firstChampId) {
-          setSelectedChampId(firstChampId);
-          localStorage.setItem(CHAMP_STORAGE_KEY, firstChampId);
-        }
+        const firstChampId = await fetchGroupChamps(firstGroupId, savedChampId);
 
         await load(firstChampId || undefined, firstGroupId || undefined);
       } catch {
@@ -180,11 +188,12 @@ export default function HomePage() {
   const title = useMemo(() => {
     const champLabel = data?.championship
       ? formatChampLabel(data.championship.name, data.championship.year)
-      : "GagBolão";
+      : data?.group?.name || "GagBolão";
     if (!data?.block) return champLabel;
     return `${champLabel} — Rodada ${data.block.round}`;
-  }, [data?.championship, data?.block]);
+  }, [data?.championship, data?.block, data?.group?.name]);
 
+  const hasChamp = !!data?.championship;
   const hasBlock = !!data?.block;
   const hasGames = (data?.games?.length || 0) > 0;
 
@@ -204,7 +213,7 @@ export default function HomePage() {
         🧩
       </a>
 
-      {/* SELETOR DE GRUPO (quando houver mais de 1) */}
+      {/* SELETOR DE GRUPO */}
       {groups.length > 0 && (
         <div className="mx-auto mb-3 flex max-w-6xl flex-wrap items-center gap-2">
           <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
@@ -216,10 +225,11 @@ export default function HomePage() {
               <button
                 key={g.id}
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   setSelectedGroupId(g.id);
                   localStorage.setItem(GROUP_STORAGE_KEY, g.id);
-                  load(selectedChampId || undefined, g.id);
+                  const nextChampId = await fetchGroupChamps(g.id);
+                  await load(nextChampId || undefined, g.id);
                 }}
                 className={[
                   "rounded-2xl px-3.5 py-1.5 text-xs font-bold transition shadow-sm ring-1",
@@ -300,7 +310,11 @@ export default function HomePage() {
 
           {!loading && !err && data && (
             <>
-              {!hasBlock ? (
+              {!hasChamp ? (
+                <p className="text-sm text-slate-700">
+                  Nenhum campeonato vinculado a este grupo ainda. Use a tela Admin para criar ou vincular um campeonato.
+                </p>
+              ) : !hasBlock ? (
                 <p className="text-sm text-slate-700">
                   Nenhum bloco cadastrado ainda para este campeonato. Use a tela Admin para lançar a rodada e os jogos.
                 </p>

@@ -464,6 +464,7 @@ export default function AdminGamesPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: editingChampId,
+          groupId: selectedAdminGroupId,
           name: champName,
           year: Number(champYear),
           total_rounds: Number(champTotalRounds),
@@ -483,13 +484,48 @@ export default function AdminGamesPage() {
       const savedId = j.championship?.id;
       const updatedChamp = await fetchChampionships(savedId);
       if (updatedChamp) await initForChampionship(updatedChamp);
-      setMsg(`✅ Campeonato "${formatChampLabel(j.championship.name, j.championship.year)}" salvo.`);
+      setMsg(
+        `✅ Campeonato "${formatChampLabel(j.championship.name, j.championship.year)}" salvo${!editingChampId && currentAdminGroup ? ` e vinculado a "${currentAdminGroup.name}"` : ""
+        }.`
+      );
       setMsgKind("ok");
     } catch {
       setMsg("Erro de rede ao salvar campeonato.");
       setMsgKind("err");
     } finally {
       setBusyChamp(false);
+    }
+  }
+
+  async function linkUnlinkChampionship(action: "link" | "unlink") {
+    if (!currentChamp || !currentAdminGroup) return;
+    setMsg(null);
+    setMsgKind(null);
+
+    try {
+      const r = await fetch("/api/championships", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          groupId: currentAdminGroup.id,
+          championshipId: currentChamp.id,
+        }),
+      });
+      if (!r.ok) {
+        setMsg("Erro ao atualizar vínculo do campeonato.");
+        setMsgKind("err");
+        return;
+      }
+      setMsg(
+        action === "link"
+          ? `✅ "${formatChampLabel(currentChamp.name, currentChamp.year)}" vinculado ao grupo "${currentAdminGroup.name}".`
+          : `✅ "${formatChampLabel(currentChamp.name, currentChamp.year)}" desvinculado do grupo "${currentAdminGroup.name}".`
+      );
+      setMsgKind("ok");
+    } catch {
+      setMsg("Falha de rede ao vincular/desvincular.");
+      setMsgKind("err");
     }
   }
 
@@ -836,7 +872,7 @@ export default function AdminGamesPage() {
               </select>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {currentChamp && (
                 <button
                   type="button"
@@ -855,6 +891,31 @@ export default function AdminGamesPage() {
               </button>
             </div>
           </div>
+
+          {/* Vínculo rápido entre o Campeonato selecionado e o Grupo selecionado */}
+          {currentChamp && currentAdminGroup && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+              <span className="text-xs text-slate-600">
+                Vínculo com o grupo <b>{currentAdminGroup.name}</b>:
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => linkUnlinkChampionship("link")}
+                  className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                >
+                  + Vincular a este grupo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => linkUnlinkChampionship("unlink")}
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                >
+                  Desvincular
+                </button>
+              </div>
+            </div>
+          )}
 
           {showChampForm && (
             <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
