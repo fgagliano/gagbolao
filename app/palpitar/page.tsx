@@ -1,6 +1,7 @@
 "use client";
 
 import { getTeamBadge, getTeamShortName } from "@/lib/badges";
+import { getChampBadge, getLeagueBanner } from "@/lib/branding";
 import { formatChampLabel } from "@/lib/season";
 import { useEffect, useState } from "react";
 
@@ -87,6 +88,10 @@ export default function PalpitarPage() {
   const [msgKind, setMsgKind] = useState<"ok" | "err" | null>(null);
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  const activeGroup = groups.find((g) => g.id === selectedGroupId) ?? data?.group ?? null;
+  const leagueBannerSrc = getLeagueBanner(activeGroup?.name, activeGroup?.invite_code);
+  const champBadgeSrc = getChampBadge(data?.championship?.name);
 
   async function load(champId?: string, groupId?: string) {
     const params = new URLSearchParams();
@@ -260,32 +265,42 @@ export default function PalpitarPage() {
   return (
     <main className="min-h-screen bg-slate-50 p-4 sm:p-6">
       <div className="mx-auto max-w-3xl">
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
               Palpitar
             </h1>
             <p className="mt-1 text-sm text-slate-600">
-              Envie seus palpites do bloco atual no grupo selecionado.
+              Envie seus palpites do bloco atual na Liga selecionada.
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <a
-              href="/"
-              className="rounded-2xl bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
-            >
-              Home
-            </a>
+          <div className="flex items-center justify-between gap-3 sm:justify-end">
+            {leagueBannerSrc && (
+              <img
+                src={leagueBannerSrc}
+                alt={activeGroup?.name || "Liga"}
+                className="h-11 w-auto object-contain drop-shadow-sm sm:h-12"
+              />
+            )}
 
-            {me && (
-              <button
-                onClick={logout}
+            <div className="flex items-center gap-2">
+              <a
+                href="/"
                 className="rounded-2xl bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
               >
-                Sair
-              </button>
-            )}
+                Home
+              </a>
+
+              {me && (
+                <button
+                  onClick={logout}
+                  className="rounded-2xl bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
+                >
+                  Sair
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -294,7 +309,7 @@ export default function PalpitarPage() {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div className="flex-1">
               <label className="block text-xs font-bold uppercase tracking-wide text-slate-500">
-                Grupo ativo
+                Liga ativa
               </label>
               <select
                 value={selectedGroupId}
@@ -369,10 +384,19 @@ export default function PalpitarPage() {
 
         <div className="mt-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
           <div className="flex items-center justify-between gap-3">
-            <div>
-              <div className="text-sm font-semibold text-slate-700">Jogador</div>
-              <div className="mt-1 text-base font-extrabold text-slate-900">
-                {me ? me.name : "—"}
+            <div className="flex items-center gap-3">
+              {champBadgeSrc && (
+                <img
+                  src={champBadgeSrc}
+                  alt={data?.championship?.name || "Campeonato"}
+                  className="h-12 w-auto shrink-0 object-contain"
+                />
+              )}
+              <div>
+                <div className="text-sm font-semibold text-slate-700">Jogador</div>
+                <div className="mt-0.5 text-base font-extrabold text-slate-900">
+                  {me ? me.name : "—"}
+                </div>
               </div>
             </div>
 
@@ -397,7 +421,7 @@ export default function PalpitarPage() {
             </div>
           ) : (
             <div className="mt-3 text-xs text-amber-700">
-              Nenhum campeonato vinculado a este grupo ainda.
+              Nenhum campeonato vinculado a esta Liga ainda.
             </div>
           )}
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { getTeamBadge } from "@/lib/badges";
+import { getChampBadge, getLeagueBanner } from "@/lib/branding";
 import { formatChampLabel } from "@/lib/season";
 import { Fragment, useEffect, useMemo, useState } from "react";
 
@@ -111,6 +112,13 @@ export default function ResultadosPage() {
   );
 
   const totalRounds = currentChamp?.total_rounds ?? 38;
+
+  const activeGroup = useMemo(
+    () => groups.find((g) => g.id === selectedGroupId) ?? data?.group ?? null,
+    [groups, selectedGroupId, data?.group]
+  );
+  const leagueBannerSrc = getLeagueBanner(activeGroup?.name, activeGroup?.invite_code);
+  const champBadgeSrc = getChampBadge(currentChamp?.name);
 
   async function load(
     rnd: number,
@@ -328,30 +336,48 @@ export default function ResultadosPage() {
   return (
     <main className="min-h-screen bg-slate-50 p-4 sm:p-6">
       <div className="mx-auto max-w-6xl">
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">Resultados</h1>
             <p className="mt-1 text-sm text-slate-600">
-              Gabarito + palpites + pontos por jogo (estilo sua planilha).
+              Gabarito + palpites + pontos por jogo.
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => (window.location.href = "/")}
-            className="rounded-2xl bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
-          >
-            Home
-          </button>
+          <div className="flex items-center justify-between gap-3 sm:justify-end">
+            {leagueBannerSrc && (
+              <img
+                src={leagueBannerSrc}
+                alt={activeGroup?.name || "Liga"}
+                className="h-11 w-auto object-contain drop-shadow-sm sm:h-12"
+              />
+            )}
+
+            <button
+              type="button"
+              onClick={() => (window.location.href = "/")}
+              className="rounded-2xl bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
+            >
+              Home
+            </button>
+          </div>
         </div>
 
         <div className="mt-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center min-w-0">
+              {champBadgeSrc && (
+                <img
+                  src={champBadgeSrc}
+                  alt={currentChamp?.name || "Campeonato"}
+                  className="h-12 w-auto shrink-0 self-start object-contain sm:self-auto"
+                />
+              )}
+
               {/* SELETOR DE GRUPO */}
               {groups.length > 0 && (
                 <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2 min-w-0">
-                  <div className="text-sm font-semibold text-slate-800 shrink-0">Grupo</div>
+                  <div className="text-sm font-semibold text-slate-800 shrink-0">Liga</div>
                   <select
                     value={selectedGroupId}
                     onChange={async (e) => {
@@ -440,7 +466,7 @@ export default function ResultadosPage() {
 
           {championships.length === 0 && !loading && (
             <div className="mt-3 rounded-2xl bg-slate-100 px-4 py-3 text-sm text-slate-700">
-              Nenhum campeonato vinculado a este grupo ainda.
+              Nenhum campeonato vinculado a esta Liga ainda.
             </div>
           )}
 

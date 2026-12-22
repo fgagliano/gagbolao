@@ -1,6 +1,7 @@
 "use client";
 
 import { getTeamBadge } from "@/lib/badges";
+import { getChampBadge, getLeagueBanner } from "@/lib/branding";
 import { formatChampLabel } from "@/lib/season";
 import { useEffect, useMemo, useState } from "react";
 
@@ -197,6 +198,13 @@ export default function HomePage() {
   const hasBlock = !!data?.block;
   const hasGames = (data?.games?.length || 0) > 0;
 
+  const activeGroup = useMemo(
+    () => groups.find((g) => g.id === selectedGroupId) ?? data?.group ?? null,
+    [groups, selectedGroupId, data?.group]
+  );
+  const leagueBannerSrc = getLeagueBanner(activeGroup?.name, activeGroup?.invite_code);
+  const champBadgeSrc = getChampBadge(data?.championship?.name);
+
   return (
     <main className="min-h-screen bg-slate-50 p-4 sm:p-6">
       <a
@@ -213,35 +221,45 @@ export default function HomePage() {
         🧩
       </a>
 
-      {/* SELETOR DE GRUPO */}
+      {/* SELETOR DE GRUPO + BANNER DA LIGA */}
       {groups.length > 0 && (
-        <div className="mx-auto mb-3 flex max-w-6xl flex-wrap items-center gap-2">
-          <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
-            Grupo:
-          </span>
-          {groups.map((g) => {
-            const isSelected = g.id === selectedGroupId;
-            return (
-              <button
-                key={g.id}
-                type="button"
-                onClick={async () => {
-                  setSelectedGroupId(g.id);
-                  localStorage.setItem(GROUP_STORAGE_KEY, g.id);
-                  const nextChampId = await fetchGroupChamps(g.id);
-                  await load(nextChampId || undefined, g.id);
-                }}
-                className={[
-                  "rounded-2xl px-3.5 py-1.5 text-xs font-bold transition shadow-sm ring-1",
-                  isSelected
-                    ? "bg-emerald-700 text-white ring-emerald-700"
-                    : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-100",
-                ].join(" ")}
-              >
-                {g.name}
-              </button>
-            );
-          })}
+        <div className="mx-auto mb-3 flex max-w-6xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
+              Liga:
+            </span>
+            {groups.map((g) => {
+              const isSelected = g.id === selectedGroupId;
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={async () => {
+                    setSelectedGroupId(g.id);
+                    localStorage.setItem(GROUP_STORAGE_KEY, g.id);
+                    const nextChampId = await fetchGroupChamps(g.id);
+                    await load(nextChampId || undefined, g.id);
+                  }}
+                  className={[
+                    "rounded-2xl px-3.5 py-1.5 text-xs font-bold transition shadow-sm ring-1",
+                    isSelected
+                      ? "bg-emerald-700 text-white ring-emerald-700"
+                      : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-100",
+                  ].join(" ")}
+                >
+                  {g.name}
+                </button>
+              );
+            })}
+          </div>
+
+          {leagueBannerSrc && (
+            <img
+              src={leagueBannerSrc}
+              alt={activeGroup?.name || "Liga"}
+              className="h-12 w-auto self-start object-contain drop-shadow-sm sm:h-14 sm:self-auto"
+            />
+          )}
         </div>
       )}
 
@@ -295,12 +313,21 @@ export default function HomePage() {
       </div>
 
       <div className="mx-auto max-w-6xl">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">{title}</h1>
-            <p className="mt-1 text-sm text-slate-600">
-              Antes do kickoff do primeiro jogo, você só vê se o palpite foi enviado (🔴/🟢). No kickoff, revela.
-            </p>
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            {champBadgeSrc && (
+              <img
+                src={champBadgeSrc}
+                alt={data?.championship?.name || "Campeonato"}
+                className="h-14 w-auto shrink-0 object-contain sm:h-16"
+              />
+            )}
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900">{title}</h1>
+              <p className="mt-1 text-sm text-slate-600">
+                Antes do kickoff do primeiro jogo, você só vê se o palpite foi enviado (🔴/🟢). No kickoff, revela.
+              </p>
+            </div>
           </div>
         </div>
 

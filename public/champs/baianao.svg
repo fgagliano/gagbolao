@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 155 175" width="155" height="175" fill="none">
+  <defs>
+    <linearGradient id="bahiaBlue" x1="20" y1="10" x2="135" y2="145" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0055CC" />
+      <stop offset="100%" stop-color="#002D72" />
+    </linearGradient>
+    <linearGradient id="bahiaRed" x1="25" y1="20" x2="130" y2="135" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E62E2D" />
+      <stop offset="100%" stop-color="#A81414" />
+    </linearGradient>
+  </defs>
+
+  
+  <path d="M77.5 14C44.5 14 18 40.5 18 73.5C18 106.5 44.5 133 77.5 133C110.5 133 137 106.5 137 73.5C137 40.5 110.5 14 77.5 14Z" fill="#FFFFFF" stroke="#0B192C" stroke-width="6.5" />
+
+  
+  <mask id="circleMask">
+    <circle cx="77.5" cy="73.5" r="53" fill="#FFFFFF" />
+  </mask>
+  <g mask="url(#circleMask)">
+    
+    <rect x="20" y="18" width="115" height="55.5" fill="url(#bahiaRed)" />
+    
+    <rect x="20" y="73.5" width="115" height="58" fill="#FFFFFF" />
+    
+    <rect x="20" y="18" width="57.5" height="55.5" fill="url(#bahiaBlue)" />
+    
+    <polygon points="48.75,27 33,61 64.5,61" fill="#FFFFFF" />
+  </g>
+
+  
+  <path d="M41 12L58 88C61 102 68 113 77.5 118C87 113 94 102 97 88L114 12C102 18 90 21 77.5 21C65 21 53 18 41 12Z" fill="#0B192C" fill-opacity="0.14" />
+  <path d="M44 13L60 86C63 99 69 109 77.5 114C86 109 92 99 95 86L111 13C100 18.5 89 21 77.5 21C66 21 55 18.5 44 13Z" stroke="#0B192C" stroke-width="5.5" stroke-linejoin="round" fill="none" />
+
+  
+  <circle cx="77.5" cy="67" r="22" fill="#FFFFFF" stroke="#0B192C" stroke-width="5" />
+  <circle cx="77.5" cy="67" r="14.5" fill="#F4C430" stroke="#0B192C" stroke-width="2.5" />
+  
+  <polygon points="77.5,59 84.5,64 81.8,72.5 73.2,72.5 70.5,64" fill="#0B192C" />
+  <line x1="77.5" y1="59" x2="77.5" y2="52.5" stroke="#0B192C" stroke-width="2.2" />
+  <line x1="84.5" y1="64" x2="91" y2="61.5" stroke="#0B192C" stroke-width="2.2" />
+  <line x1="81.8" y1="72.5" x2="86.5" y2="78.5" stroke="#0B192C" stroke-width="2.2" />
+  <line x1="73.2" y1="72.5" x2="68.5" y2="78.5" stroke="#0B192C" stroke-width="2.2" />
+  <line x1="70.5" y1="64" x2="64" y2="61.5" stroke="#0B192C" stroke-width="2.2" />
+
+  <path d="M56 127H99" stroke="#0B192C" stroke-width="6" stroke-linecap="round" />
+
+  
+  <text x="77.5" y="163" text-anchor="middle" fill="#0B192C" font-family="system-ui, -apple-system, &#39;Segoe UI&#39;, Roboto, Helvetica, Arial, sans-serif" font-weight="900" font-size="22" letter-spacing="1.5">
+    BAIANÃO
+  </text>
+</svg>

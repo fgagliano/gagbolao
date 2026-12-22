@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 84" width="320" height="84" fill="none">
+  <defs>
+    <linearGradient id="covDark" x1="0" y1="0" x2="320" y2="84" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#09090B" />
+      <stop offset="55%" stop-color="#18181B" />
+      <stop offset="100%" stop-color="#291509" />
+    </linearGradient>
+    <radialGradient id="covGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(52 42) rotate(90) scale(55 75)">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="covGoldText" x1="95" y1="22" x2="265" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="65%" stop-color="#FDE68A" />
+      <stop offset="100%" stop-color="#F59E0B" />
+    </linearGradient>
+    <linearGradient id="covMetal" x1="25" y1="15" x2="78" y2="69" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FEF3C7" />
+      <stop offset="45%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#B45309" />
+    </linearGradient>
+    <linearGradient id="covStroke" x1="0" y1="0" x2="320" y2="84" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.7" />
+      <stop offset="50%" stop-color="#52525B" stop-opacity="0.4" />
+      <stop offset="100%" stop-color="#EA580C" stop-opacity="0.75" />
+    </linearGradient>
+    <clipPath id="covClip">
+      <rect x="1" y="1" width="318" height="82" rx="14" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#covClip)">
+    
+    <rect x="1" y="1" width="318" height="82" rx="14" fill="url(#covDark)" />
+    <rect x="1" y="1" width="318" height="82" rx="14" fill="url(#covGlow)" />
+
+    
+    <path d="M165 0L215 84M205 0L255 84M245 0L295 84" stroke="#F59E0B" stroke-opacity="0.07" stroke-width="14" />
+    <polygon points="260,0 320,0 320,84 295,84" fill="#EA580C" fill-opacity="0.14" />
+
+    
+    <circle cx="50" cy="42" r="29" stroke="#F59E0B" stroke-opacity="0.25" stroke-width="1.2" stroke-dasharray="4 3" />
+    <polygon points="50,14 74,28 74,56 50,70 26,56 26,28" fill="#121215" stroke="url(#covMetal)" stroke-width="2.4" />
+    <polygon points="50,19 69.5,30.5 69.5,53.5 50,65 30.5,53.5 30.5,30.5" fill="#1F1A14" />
+
+    
+    <polygon points="39,27 61,27 58,41 42,41" fill="url(#covMetal)" />
+    <polygon points="43,43 57,43 53,49 47,49" fill="#FBBF24" />
+    <polygon points="48,50 52,50 54,55 46,55" fill="#D97706" />
+    <rect x="41" y="56" width="18" height="3" rx="1.2" fill="#FEF3C7" />
+    
+    <path d="M38 30H34.5L36.5 38H40" stroke="#FBBF24" stroke-width="1.8" stroke-linejoin="round" />
+    <path d="M62 30H65.5L63.5 38H60" stroke="#FBBF24" stroke-width="1.8" stroke-linejoin="round" />
+
+    
+    <line x1="90" y1="22" x2="145" y2="22" stroke="#F59E0B" stroke-width="2.5" stroke-linecap="round" />
+    <line x1="90" y1="63" x2="285" y2="63" stroke="#F59E0B" stroke-opacity="0.35" stroke-width="1.5" />
+
+    
+    <text x="91" y="54" fill="#000000" fill-opacity="0.65" font-family="system-ui, -apple-system, &#39;Segoe UI&#39;, Roboto, Helvetica, Arial, sans-serif" font-weight="900" font-style="italic" font-size="31" letter-spacing="2.2">
+      COVIDÃO
+    </text>
+
+    
+    <text x="89" y="52" fill="url(#covGoldText)" font-family="system-ui, -apple-system, &#39;Segoe UI&#39;, Roboto, Helvetica, Arial, sans-serif" font-weight="900" font-style="italic" font-size="31" letter-spacing="2.2">
+      COVIDÃO
+    </text>
+
+    
+    <polygon points="290,26 297,26 291,58 284,58" fill="url(#covMetal)" />
+    <polygon points="301,26 305,26 299,58 295,58" fill="#F59E0B" fill-opacity="0.45" />
+  </g>
+
+  
+  <rect x="1" y="1" width="318" height="82" rx="14" stroke="url(#covStroke)" stroke-width="1.8" />
+</svg>
